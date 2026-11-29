@@ -1,19 +1,20 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
 import 'package:latihan_firebase_mobile/fcm_token_card.dart';
 import 'package:latihan_firebase_mobile/notification_service.dart';
 
 import 'firebase_options.dart';
-import 'pages/splash_screen.dart';
 import 'pages/login_page.dart';
-
-import 'package:firebase_messaging/firebase_messaging.dart';
+import 'pages/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  // Daftarkan handler untuk pesan saat aplikasi background / mati   // BARU
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   runApp(const MyApp());
   await NotificationService.init();
@@ -153,17 +154,72 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class UserInfoScreen extends StatelessWidget {
+class UserInfoScreen extends StatefulWidget {
   final User user;
 
   const UserInfoScreen({super.key, required this.user});
+
+  @override
+  State<UserInfoScreen> createState() => _UserInfoScreenState();
+}
+
+class _UserInfoScreenState extends State<UserInfoScreen> {
+  StreamSubscription<String>? _tokenSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFcmToken();
+  }
+
+  Future<void> _syncFcmToken() async {
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      debugPrint('[FIRESTORE] Token didapat: $token');
+      if (token != null) {
+        await _saveTokenToFirestore(token);
+      }
+      _tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen(
+        _saveTokenToFirestore,
+      );
+    } catch (e) {
+      debugPrint('[FIRESTORE] Gagal sync token: $e');
+    }
+  }
+
+  Future<void> _saveTokenToFirestore(String token) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.user.uid)
+          .set({
+            'email': widget.user.email,
+            'displayName': widget.user.displayName,
+            'fcmToken': token,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+      debugPrint(
+        '[FIRESTORE] Berhasil simpan token untuk UID: ${widget.user.uid}',
+      );
+    } catch (e) {
+      debugPrint('[FIRESTORE] Gagal simpan ke Firestore: $e');
+    }
+  }
 
   Future<void> _logout() async {
     await FirebaseAuth.instance.signOut();
   }
 
   @override
+  void dispose() {
+    _tokenSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final user = widget.user;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Dashboard User'),
