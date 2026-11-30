@@ -175,15 +175,14 @@ class _UserInfoScreenState extends State<UserInfoScreen> {
   Future<void> _syncFcmToken() async {
     try {
       final token = await FirebaseMessaging.instance.getToken();
-      debugPrint('[FIRESTORE] Token didapat: $token');
       if (token != null) {
         await _saveTokenToFirestore(token);
       }
       _tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen(
         _saveTokenToFirestore,
       );
-    } catch (e) {
-      debugPrint('[FIRESTORE] Gagal sync token: $e');
+    } catch (_) {
+      return;
     }
   }
 
@@ -198,11 +197,8 @@ class _UserInfoScreenState extends State<UserInfoScreen> {
             'fcmToken': token,
             'updatedAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
-      debugPrint(
-        '[FIRESTORE] Berhasil simpan token untuk UID: ${widget.user.uid}',
-      );
-    } catch (e) {
-      debugPrint('[FIRESTORE] Gagal simpan ke Firestore: $e');
+    } catch (_) {
+      return;
     }
   }
 
