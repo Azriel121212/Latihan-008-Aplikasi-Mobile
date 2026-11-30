@@ -64,4 +64,4 @@ Repositori ini berisi proyek latihan integrasi aplikasi mobile Flutter dengan la
    ```bash
    php -S localhost:8000 -t backend/php
    ```
-3. Buka `http://localhost:8000` di browser untuk mengirim notifikasi uji coba.
+3. Buka `http://localhost:8000` di browser untuk mengirim notifikasi uji coba
