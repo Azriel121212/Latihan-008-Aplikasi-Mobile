@@ -3,6 +3,7 @@ import 'package:latihan_firebase_mobile/api/api_service.dart';
 import 'package:latihan_firebase_mobile/models/app_notification.dart';
 import 'package:latihan_firebase_mobile/notification_detail_screen.dart';
 
+/// Kotak Masuk → GET /api/me/notifications
 class InboxScreen extends StatefulWidget {
   const InboxScreen({super.key});
 
@@ -11,138 +12,176 @@ class InboxScreen extends StatefulWidget {
 }
 
 class _InboxScreenState extends State<InboxScreen> {
-  late Future<NotificationPage> _inboxFuture;
+  late Future<NotificationPage> _future;
+  bool _unreadOnly = false;
 
   @override
   void initState() {
     super.initState();
-    _inboxFuture = ApiService.getNotifications();
+    _future = ApiService.getNotifications();
   }
 
-  Future<void> _refresh() async {
-    setState(() {
-      _inboxFuture = ApiService.getNotifications();
-    });
-    await _inboxFuture;
+  Future<void> _reload() async {
+    final future = ApiService.getNotifications(unreadOnly: _unreadOnly);
+    setState(() => _future = future);
+    await future;
   }
 
-  Future<void> _openItem(AppNotification item) async {
-    if (!item.isRead) {
-      try {
-        await ApiService.markAsRead(item.id);
-      } catch (_) {}
+  Future<void> _markAllRead() async {
+    try {
+      await ApiService.markAllAsRead();
+      await _reload();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     }
-    if (!mounted) return;
+  }
+
+  Future<void> _open(AppNotification n) async {
+    // Halaman detail yang sama dengan saat notifikasi push di-klik.
+    // Di dalamnya otomatis memanggil PATCH .../read
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => NotificationDetailScreen(data: item.toDetailMap()),
+        builder: (_) => NotificationDetailScreen(data: n.toDetailMap()),
       ),
     );
-    _refresh();
+    _reload(); // perbarui status "dibaca"
   }
 
-  Future<void> _deleteItem(AppNotification item) async {
-    try {
-      await ApiService.deleteNotification(item.id);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Notifikasi dihapus')),
-      );
-      _refresh();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-    }
+  String _formatTime(DateTime t) {
+    final diff = DateTime.now().difference(t);
+    if (diff.inMinutes < 1) return 'baru saja';
+    if (diff.inHours < 1) return '${diff.inMinutes} menit lalu';
+    if (diff.inDays < 1) return '${diff.inHours} jam lalu';
+    return '${t.day}/${t.month}/${t.year}';
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Kotak Masuk')),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: FutureBuilder<NotificationPage>(
-          future: _inboxFuture,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        snapshot.error.toString(),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                        onPressed: _refresh,
-                        child: const Text('Coba lagi'),
-                      ),
-                    ],
-                  ),
+      appBar: AppBar(
+        title: const Text('Kotak Masuk'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.done_all),
+            tooltip: 'Tandai semua dibaca',
+            onPressed: _markAllRead,
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Row(
+              children: [
+                FilterChip(
+                  label: const Text('Belum dibaca saja'),
+                  selected: _unreadOnly,
+                  onSelected: (value) {
+                    _unreadOnly = value;
+                    _reload();
+                  },
                 ),
-              );
-            }
-
-            final items = snapshot.data?.items ?? const <AppNotification>[];
-            if (items.isEmpty) {
-              return ListView(
-                children: const [
-                  SizedBox(height: 120),
-                  Center(child: Text('Belum ada notifikasi')),
-                ],
-              );
-            }
-
-            return ListView.separated(
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                return Dismissible(
-                  key: ValueKey(item.id),
-                  direction: DismissDirection.endToStart,
-                  background: Container(
-                    color: Colors.red,
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: const Icon(Icons.delete, color: Colors.white),
-                  ),
-                  onDismissed: (_) => _deleteItem(item),
-                  child: ListTile(
-                    tileColor: item.isRead
-                        ? null
-                        : Theme.of(context).colorScheme.primaryContainer
-                            .withValues(alpha: 0.25),
-                    title: Text(
-                      item.title,
-                      style: TextStyle(
-                        fontWeight:
-                            item.isRead ? FontWeight.normal : FontWeight.bold,
-                      ),
-                    ),
-                    subtitle: Text(
-                      item.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: item.isRead
-                        ? null
-                        : const Icon(Icons.circle, size: 10, color: Colors.blue),
-                    onTap: () => _openItem(item),
-                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<NotificationPage>(
+              future: _future,
+              builder: (context, snapshot) {
+                // 1. LOADING
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                // 2. ERROR
+                if (snapshot.hasError) {
+                  return _ErrorView(
+                    message: snapshot.error.toString(),
+                    onRetry: _reload,
+                  );
+                }
+                // 3. DATA
+                final items = snapshot.data!.items;
+                return RefreshIndicator(
+                  onRefresh: _reload,
+                  child: items.isEmpty
+                      ? ListView(
+                          children: const [
+                            SizedBox(height: 120),
+                            Center(child: Text('Belum ada notifikasi')),
+                          ],
+                        )
+                      : ListView.separated(
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, i) {
+                            final n = items[i];
+                            return ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: n.isRead
+                                    ? Colors.grey.shade300
+                                    : Colors.blue,
+                                child: Icon(
+                                  n.isRead
+                                      ? Icons.drafts
+                                      : Icons.mark_email_unread,
+                                  color: n.isRead ? Colors.grey : Colors.white,
+                                ),
+                              ),
+                              title: Text(
+                                n.title,
+                                style: TextStyle(
+                                  fontWeight: n.isRead
+                                      ? FontWeight.normal
+                                      : FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text(
+                                n.body,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Text(
+                                _formatTime(n.createdAt),
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              onTap: () => _open(n),
+                            );
+                          },
+                        ),
                 );
               },
-            );
-          },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ErrorView({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, size: 64, color: Colors.grey),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            ElevatedButton(onPressed: onRetry, child: const Text('Coba lagi')),
+          ],
         ),
       ),
     );

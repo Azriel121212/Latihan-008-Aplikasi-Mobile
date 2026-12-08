@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:latihan_firebase_mobile/api/api_service.dart';
 import 'package:latihan_firebase_mobile/models/user_profile.dart';
 
+/// Halaman ubah profil → PUT /api/me
+/// Mengembalikan UserProfile terbaru lewat Navigator.pop jika berhasil disimpan.
 class ProfileScreen extends StatefulWidget {
   final UserProfile profile;
 
@@ -13,174 +15,143 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _nimCtrl;
-  late final TextEditingController _angkatanCtrl;
-  late final TextEditingController _phoneCtrl;
+  late final _name = TextEditingController(text: widget.profile.name);
+  late final _nim = TextEditingController(text: widget.profile.nim);
+  late final _prodi = TextEditingController(text: widget.profile.prodi);
+  late final _angkatan = TextEditingController(
+    text: widget.profile.angkatan?.toString(),
+  );
+  late final _phone = TextEditingController(text: widget.profile.phone);
 
-  String? _selectedProdi;
-  List<String> _prodiOptions = const [
-    'Teknik Informatika',
-    'Sistem Informasi',
-    'Manajemen Informatika',
-  ];
-  bool _loadingProdi = false;
   bool _saving = false;
+  String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    _nameCtrl = TextEditingController(text: widget.profile.name ?? '');
-    _nimCtrl = TextEditingController(text: widget.profile.nim ?? '');
-    _angkatanCtrl = TextEditingController(
-      text: widget.profile.angkatan?.toString() ?? '',
-    );
-    _phoneCtrl = TextEditingController(text: widget.profile.phone ?? '');
-    _selectedProdi = widget.profile.prodi;
-    _loadProdi();
-  }
-
-  Future<void> _loadProdi() async {
-    setState(() => _loadingProdi = true);
-    try {
-      final list = await ApiService.getProdiList();
-      if (mounted && list.isNotEmpty) {
-        setState(() {
-          _prodiOptions = list;
-          if (_selectedProdi != null &&
-              !_prodiOptions.contains(_selectedProdi)) {
-            _prodiOptions = [_selectedProdi!, ..._prodiOptions];
-          }
-        });
-      }
-    } catch (_) {
-      // Fallback ke daftar default jika endpoint belum aktif
-    } finally {
-      if (mounted) setState(() => _loadingProdi = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _nimCtrl.dispose();
-    _angkatanCtrl.dispose();
-    _phoneCtrl.dispose();
-    super.dispose();
-  }
+  /// Error per field dari server (422 / 409), contoh {"nim": "NIM sudah terdaftar"}
+  Map<String, String> _serverErrors = {};
 
   Future<void> _save() async {
+    // 1. Validasi di sisi aplikasi dulu (hemat request)
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
 
+    setState(() {
+      _saving = true;
+      _error = null;
+      _serverErrors = {};
+    });
     try {
-      final angkatanInt = int.tryParse(_angkatanCtrl.text.trim());
+      // 2. Kirim ke API
       final updated = await ApiService.updateProfile(
-        name: _nameCtrl.text.trim(),
-        nim: _nimCtrl.text.trim(),
-        prodi: _selectedProdi ?? '',
-        angkatan: angkatanInt,
-        phone: _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+        name: _name.text.trim(),
+        nim: _nim.text.trim(),
+        prodi: _prodi.text.trim(),
+        angkatan: int.tryParse(_angkatan.text.trim()),
+        phone: _phone.text.trim().isEmpty ? null : _phone.text.trim(),
       );
       if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Profil tersimpan')));
       Navigator.pop(context, updated);
     } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
+      // 3. Validasi di sisi server (misalnya NIM sudah dipakai orang lain)
+      setState(() {
+        _error = e.message;
+        _serverErrors = e.fieldErrors;
+      });
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
+  void dispose() {
+    for (final c in [_name, _nim, _prodi, _angkatan, _phone]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _required(String? value) =>
+      (value == null || value.trim().isEmpty) ? 'Wajib diisi' : null;
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Ubah Profil')),
+      appBar: AppBar(title: const Text('Profil Saya')),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           children: [
-            TextFormField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nama Lengkap',
-                border: OutlineInputBorder(),
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
+            Text(
+              widget.profile.email,
+              style: const TextStyle(color: Colors.grey),
+              textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
+            if (_error != null) ...[
+              Text(_error!, style: const TextStyle(color: Colors.red)),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
-              controller: _nimCtrl,
-              decoration: const InputDecoration(
+              controller: _name,
+              decoration: InputDecoration(
+                labelText: 'Nama lengkap',
+                border: const OutlineInputBorder(),
+                errorText: _serverErrors['name'],
+              ),
+              validator: _required,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _nim,
+              decoration: InputDecoration(
                 labelText: 'NIM',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                errorText: _serverErrors['nim'],
               ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'NIM wajib diisi' : null,
+              validator: _required,
             ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedProdi,
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _prodi,
               decoration: InputDecoration(
                 labelText: 'Program Studi',
                 border: const OutlineInputBorder(),
-                suffixIcon: _loadingProdi
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : null,
+                errorText: _serverErrors['prodi'],
               ),
-              items: _prodiOptions
-                  .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                  .toList(),
-              onChanged: (val) => setState(() => _selectedProdi = val),
-              validator: (v) =>
-                  (v == null || v.isEmpty) ? 'Pilih program studi' : null,
+              validator: _required,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             TextFormField(
-              controller: _angkatanCtrl,
+              controller: _angkatan,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Angkatan (misal: 2024)',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: 'Angkatan (contoh: 2024)',
+                border: const OutlineInputBorder(),
+                errorText: _serverErrors['angkatan'],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             TextFormField(
-              controller: _phoneCtrl,
+              controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'No. HP',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                errorText: _serverErrors['phone'],
               ),
             ),
             const SizedBox(height: 24),
-            SizedBox(
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Simpan Profil'),
-              ),
-            ),
+            _saving
+                ? const Center(child: CircularProgressIndicator())
+                : ElevatedButton.icon(
+                    onPressed: _save,
+                    icon: const Icon(Icons.save),
+                    label: const Text('Simpan'),
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 50),
+                    ),
+                  ),
           ],
         ),
       ),
