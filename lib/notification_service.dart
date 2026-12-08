@@ -31,6 +31,24 @@ class NotificationService {
   static final FlutterLocalNotificationsPlugin _localNotif =
       FlutterLocalNotificationsPlugin();
 
+  /// Stream pesan FCM saat aplikasi berada di foreground.
+  static Stream<RemoteMessage> get onForegroundMessage =>
+      FirebaseMessaging.onMessage;
+
+  /// Ambil FCM Token perangkat saat ini.
+  static Future<String?> getToken() async {
+    try {
+      // ignore: deprecated_member_use
+      return await _messaging.getToken();
+    } catch (e) {
+      debugPrint('[FCM] Gagal mengambil token: $e');
+      return null;
+    }
+  }
+
+  /// Stream saat FCM Token diperbarui oleh Firebase.
+  static Stream<String> get onTokenRefresh => _messaging.onTokenRefresh;
+
   /// Channel Android (Android 8+ wajib punya channel).
   /// ID ini HARUS sama dengan yang ada di AndroidManifest.xml
   /// dan di payload Postman ("channel_id").
