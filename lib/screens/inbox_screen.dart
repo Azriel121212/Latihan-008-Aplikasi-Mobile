@@ -139,10 +139,30 @@ class _InboxScreenState extends State<InboxScreen> {
                                       : FontWeight.bold,
                                 ),
                               ),
-                              subtitle: Text(
-                                n.body,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    n.body,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (n.imageUrl != null &&
+                                      n.imageUrl!.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.network(
+                                        n.imageUrl!,
+                                        height: 110,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) =>
+                                            const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               trailing: Text(
                                 _formatTime(n.createdAt),

@@ -44,6 +44,7 @@ class AppNotification {
   Map<String, dynamic> toDetailMap() => {
     'title': title,
     'body': body,
+    if (imageUrl != null) 'image': imageUrl,
     ...data,
     'notification_id': id.toString(),
   };

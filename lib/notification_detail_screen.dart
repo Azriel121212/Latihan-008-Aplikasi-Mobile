@@ -44,10 +44,13 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
-    // Pisahkan title, body & notification_id dari data tambahan
+    final imageUrl = data['image']?.toString() ?? data['image_url']?.toString();
+    // Pisahkan title, body, image & notification_id dari data tambahan
     final extraData = Map<String, dynamic>.from(data)
       ..remove('title')
       ..remove('body')
+      ..remove('image')
+      ..remove('image_url')
       ..remove('notification_id');
 
     return Scaffold(
@@ -72,6 +75,17 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
             style: const TextStyle(fontSize: 16),
             textAlign: TextAlign.center,
           ),
+          if (imageUrl != null && imageUrl.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ],
           const Divider(height: 32),
           const Text(
             'Data tambahan (data payload):',
