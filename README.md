@@ -1,67 +1,89 @@
-# Latihan Firebase Mobile (Flutter)
+# Latihan Firebase Mobile — Integrasi REST API & Push Notification (Materi 9)
 
-Repositori ini berisi proyek latihan integrasi aplikasi mobile Flutter dengan layanan **Firebase Authentication** (Email dan Password), **Firebase Cloud Messaging (FCM)** untuk *push notification*, **Cloud Firestore** untuk sinkronisasi token perangkat secara otomatis, serta **Backend PHP** untuk pengiriman notifikasi melalui FCM HTTP v1 API.
+Aplikasi mobile berbasis **Flutter** yang terhubung dengan backend **REST API (`notification_api` — Flask + MySQL)** menggunakan autentikasi **Firebase Authentication (Firebase ID Token / Bearer)** serta dukungan **Push Notification** melalui **Firebase Cloud Messaging (FCM)** dan **Flutter Local Notifications**.
 
-## Identitas Mahasiswa
-- **Nama:** Chaerul Azriel Ardiansyah
-- **NIM:** 1124160129
-- **Kelas:** TI24PSE1
-- **Program Studi:** Teknik Informatika (Software Engineering)
-- **Institusi:** Institut Teknologi dan Bisnis Bina Sarana Global (Global Institute)
+---
 
-## Fitur Utama
-- **SplashScreen & Autentikasi Firebase:** Tampilan pembuka diikuti login Email/Password yang terhubung ke Firebase Authentication.
-- **AuthWrapper:** Pemantauan status login secara *real-time* menggunakan `StreamBuilder` (`authStateChanges`) untuk navigasi otomatis antara halaman Login dan Dashboard.
-- **Dashboard Pengguna:** Menampilkan informasi akun aktif (UID, Nama, Email, status verifikasi, waktu login terakhir) serta fitur Logout.
-- **Push Notification (FCM):** Menerima notifikasi pada kondisi *foreground*, *background*, maupun *terminated* menggunakan `firebase_messaging` dan `flutter_local_notifications`, lengkap dengan navigasi ke halaman detail saat notifikasi diketuk.
-- **Manajemen Token & Topic (`FcmTokenCard`):** Menampilkan FCM Token perangkat beserta tombol salin dan tombol *toggle* untuk **Subscribe / Unsubscribe** topic `kelas`.
-- **Sinkronisasi Token ke Cloud Firestore:** Menyimpan dan memperbarui data pengguna (`displayName`, `email`, `fcmToken`, `updatedAt`) secara otomatis ke koleksi `users/{uid}` saat login maupun ketika token diperbarui (`onTokenRefresh`).
-- **Backend Pengirim Notifikasi (PHP):** Antarmuka web lokal di folder `backend/php` untuk mengirim notifikasi personal (via token) maupun siaran (via topic) ke FCM HTTP v1 API menggunakan *Service Account*.
+## 🔐 Akun Uji Coba (Test User)
 
-## Langkah Singkat Integrasi Firebase
-1. Aktifkan layanan **Authentication (Email/Password)** dan **Cloud Firestore** pada Firebase Console.
-2. Instal Firebase CLI dan FlutterFire CLI, lalu hubungkan proyek Flutter dengan proyek Firebase:
-   ```bash
-   npm install -g firebase-tools
-   firebase login
-   dart pub global activate flutterfire_cli
-   flutterfire configure --project=flutter-projectse1-cbcaf
-   ```
-3. Tambahkan dependensi Firebase dan notifikasi lokal pada proyek Flutter:
-   ```bash
-   flutter pub add firebase_core firebase_auth firebase_messaging flutter_local_notifications cloud_firestore
-   ```
-4. Inisialisasi Firebase, `FirebaseMessaging.onBackgroundMessage`, dan `NotificationService.init()` di dalam fungsi `main()` pada berkas `lib/main.dart`.
-5. Terapkan sinkronisasi FCM Token ke koleksi `users/{uid}` di Firestore pada `UserInfoScreen`, serta atur *Security Rules* Firestore agar pengguna yang terautentikasi diizinkan membaca dan menulis data.
-6. Unduh berkas *Service Account* JSON dari **Project Settings > Service accounts** dan simpan sebagai `backend/php/service-account.json` (tidak ikut di-commit ke Git demi keamanan).
+Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 
-## Daftar Tugas dan Progres Pengerjaan
-| No | Deskripsi Tugas | Status |
-| :---: | :--- | :---: |
-| 1 | Konfigurasi Firebase CLI, FlutterFire, `firebase_core`, dan `firebase_auth` | Selesai |
-| 2 | Pembuatan `SplashScreen`, `LoginPage`, `AuthWrapper`, dan `UserInfoScreen` | Selesai |
-| 3 | Integrasi FCM (`NotificationService`) untuk penanganan notifikasi *foreground*, *background*, dan *terminated* | Selesai |
-| 4 | Penambahan `FcmTokenCard` (salin token & tombol *toggle* subscribe/unsubscribe topic `kelas`) | Selesai |
-| 5 | Pembuatan backend PHP (`backend/php`) untuk kirim notifikasi via FCM HTTP v1 API | Selesai |
-| 6 | Integrasi Cloud Firestore untuk menyimpan dan sinkronisasi FCM Token otomatis ke `users/{uid}` | Selesai |
-| 7 | Penyusunan dan pembaruan dokumentasi proyek pada berkas `README.md` | Selesai |
+| Field | Nilai |
+| :--- | :--- |
+| **Email** | `rajaiblis@test.com` *(sesuaikan dengan akun tes di Firebase kamu)* |
+| **Password** | `123456` *(sesuaikan dengan password akun tes kamu)* |
 
-## Cara Menjalankan Proyek
+---
 
-### 1. Aplikasi Flutter
-1. Pastikan seluruh dependensi sudah terpasang:
-   ```bash
-   flutter pub get
-   ```
-2. Jalankan aplikasi pada perangkat Android atau emulator:
-   ```bash
-   flutter run
-   ```
+## 📱 Tangkapan Layar (Screenshots)
 
-### 2. Backend Pengirim Notifikasi (PHP)
-1. Pastikan berkas kredensial `service-account.json` sudah berada di dalam folder `backend/php/`.
-2. Jalankan server lokal PHP dari root proyek:
-   ```bash
-   php -S localhost:8000 -t backend/php
-   ```
-3. Buka `http://localhost:8000` di browser untuk mengirim notifikasi uji coba
+### 1. Autentikasi, Dashboard, Profil & Kotak Masuk
+| Login Aplikasi | Dashboard (Profil Belum Lengkap) | Ubah Profil (`Profil Saya`) | Kotak Masuk |
+| :---: | :---: | :---: | :---: |
+| ![Login Aplikasi](screenshots/login_screen.jpg) | ![Dashboard Azriel](screenshots/dashboard_azriel.jpg) | ![Profil Saya](screenshots/profile_screen.jpg) | ![Kotak Masuk](screenshots/inbox_screen.jpg) |
+
+### 2. Pengujian Multi-Device (Dashboard & FCM Token)
+| Device 1 (`Deny Dermawan`) | Device 2 (`rafly kurniawan` & FCM Token) | Device 3 (`Ahmad ilyas`) | Device 4 (`anggara`) |
+| :---: | :---: | :---: | :---: |
+| ![Device 1 Deny](screenshots/device_1_deny.jpg) | ![Device 2 Rafly](screenshots/device_2_rafly.jpg) | ![Device 3 Ahmad](screenshots/device_3_ahmad.jpg) | ![Device 4 Anggara](screenshots/device_4_anggara.jpg) |
+
+### 3. Pengujian Push Notification (FCM dengan Gambar)
+| Notifikasi 1 (`info masuk gk`) | Notifikasi 2 (`udah masuk blum wok`) | Notifikasi 3 (`masuk gk - AWAS OMBAK`) | Notifikasi 4 (`masuk gk sekarang`) |
+| :---: | :---: | :---: | :---: |
+| ![Notifikasi 1](screenshots/notif_1_gintama.jpg) | ![Notifikasi 2](screenshots/notif_2_rafly.jpg) | ![Notifikasi 3](screenshots/notif_3_ahmad.jpg) | ![Notifikasi 4](screenshots/notif_4_anggara.jpg) |
+
+### 4. Web Admin (`Notifikasi Kampus`)
+| Data User (Web Admin) | Device Terdaftar (Web Admin) |
+| :---: | :---: |
+| ![Data User](screenshots/data_users.png) | ![List Devices](screenshots/list_devices.png) |
+
+#### Keterangan Screenshot
+- `screenshots/login_screen.jpg` — Halaman login menggunakan Firebase Authentication (Email & Password).
+- `screenshots/dashboard_azriel.jpg` — Halaman Dashboard (`azriel@test.com`) dengan banner pengingat *Lengkapi profil Anda*, detail profil, menu Kotak Masuk, dan tombol Ubah Profil.
+- `screenshots/profile_screen.jpg` — Halaman *Profil Saya* untuk melengkapi/mengubah data mahasiswa (Nama lengkap, NIM, Program Studi, Angkatan, dan No. HP).
+- `screenshots/inbox_screen.jpg` — Halaman *Kotak Masuk* dengan filter *Belum dibaca saja* serta daftar notifikasi dari Web Admin.
+- `screenshots/device_1_deny.jpg` — Dashboard terisi lengkap pada perangkat *Deny Dermawan* (`denykurniawan@test.com`).
+- `screenshots/device_2_rafly.jpg` — Dashboard pada perangkat *rafly kurniawan* (`rapli@test.com`) beserta kartu *Info teknis: FCM Token* yang menampilkan token dan tombol *Salin Token*.
+- `screenshots/device_3_ahmad.jpg` — Dashboard pada perangkat *Ahmad ilyas* (`binonghama@test.com`) setelah menyimpan profil (*Profil tersimpan*).
+- `screenshots/device_4_anggara.jpg` — Dashboard terisi lengkap pada perangkat *anggara* (`anggara@test.com`).
+- `screenshots/notif_1_gintama.jpg` s.d. `screenshots/notif_4_anggara.jpg` — Bukti penerimaan Push Notification (FCM) lengkap dengan gambar pada berbagai perangkat uji coba (notifikasi panel & lock screen).
+- `screenshots/data_users.png` — Halaman *Data User* di Web Admin (`Notifikasi Kampus`) yang menampilkan daftar user mahasiswa yang tersinkronisasi di database.
+- `screenshots/list_devices.png` — Halaman *Device Terdaftar* di Web Admin yang menampilkan daftar perangkat Android dan FCM Token aktif.
+
+---
+
+## ✨ Fitur Utama
+
+- **Autentikasi & REST API (`ApiService`):**
+  - Login menggunakan Firebase Authentication dan otomatis menyinkronkan profil user ke database MySQL (`POST /api/me/login`) dengan header `Authorization: Bearer <Firebase_ID_Token>`.
+  - Registrasi FCM token perangkat otomatis saat login (`POST /api/me/devices`), pembaruan otomatis saat `onTokenRefresh`, dan penghapusan token saat logout (`DELETE /api/me/devices/{token}`).
+  - Konfigurasi alamat server dinamis lewat `ApiConfig` (`--dart-define=API_BASE_URL=...` atau URL tunnel HTTPS `ngrok`).
+- **Dashboard & Manajemen Profil (`DashboardScreen` & `ProfileScreen`):**
+  - Menampilkan data mahasiswa (Nama, Email, NIM, Program Studi, Angkatan, No. HP, Role), banner pengingat profil belum lengkap, serta badge jumlah notifikasi yang belum dibaca.
+  - Pembaruan profil (`PUT /api/me`) dilengkapi dropdown Program Studi (`GET /api/prodi-list`), validasi lokal pada form, dan penanganan validasi server (`422` / `409` untuk NIM duplikat).
+- **Kotak Masuk & Detail Notifikasi (`InboxScreen` & `NotificationDetailScreen`):**
+  - Daftar riwayat notifikasi (`GET /api/me/notifications`) dengan filter *Belum dibaca saja*, *pull-to-refresh*, fitur *Tandai semua dibaca* (`PATCH /api/me/notifications/read-all`), serta tampilan preview gambar pada notifikasi bergambar.
+  - Penandaan status dibaca otomatis (`PATCH /api/me/notifications/{id}/read`) ketika halaman Detail Notifikasi dibuka, baik dari klik pop-up push notification maupun dari Kotak Masuk.
+- **Push Notification 3 Kondisi (`NotificationService`):**
+  - Mendukung penerimaan notifikasi dan navigasi otomatis ke halaman Detail pada kondisi **Foreground** (`flutter_local_notifications`), **Background** (`onMessageOpenedApp`), maupun **Terminated** (`getInitialMessage`).
+
+---
+
+## 📂 Struktur Proyek
+
+```text
+lib/
+├── api/
+│   ├── api_config.dart                  # Konfigurasi Base URL API & timeout
+│   └── api_service.dart                 # Client HTTP, Bearer token & seluruh endpoint API
+├── models/
+│   ├── user_profile.dart                # Model data profil mahasiswa (fromJson)
+│   └── app_notification.dart            # Model data notifikasi & NotificationPage
+├── screens/
+│   ├── dashboard_screen.dart            # Dashboard profil, badge notifikasi & logout
+│   ├── profile_screen.dart              # Form ubah profil & dropdown Program Studi
+│   └── inbox_screen.dart                # Kotak masuk, filter unread & preview gambar
+├── main.dart                            # Entry point, inisialisasi Firebase & AuthWrapper
+├── notification_service.dart            # Konfigurasi FCM (foreground/background/terminated)
+├── notification_detail_screen.dart      # Halaman detail notifikasi & auto mark-as-read
+└── fcm_token_card.dart                  # Kartu informasi & tombol salin FCM Token
