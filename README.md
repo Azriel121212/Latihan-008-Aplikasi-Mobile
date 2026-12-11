@@ -23,14 +23,14 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 | ![Login Aplikasi](screenshots/login_screen.jpg) | ![Dashboard Azriel](screenshots/dashboard_azriel.jpg) | ![Profil Saya](screenshots/profile_screen.jpg) | ![Kotak Masuk](screenshots/inbox_screen.jpg) |
 
 ### 2. Pengujian Multi-Device (Dashboard & FCM Token)
-| Device 1 (`Deny Dermawan`) | Device 2 (`rafly kurniawan` & FCM Token) | Device 3 (`Ahmad ilyas`) | Device 4 (`anggara`) |
-| :---: | :---: | :---: | :---: |
-| ![Device 1 Deny](screenshots/device_1_deny.jpg) | ![Device 2 Rafly](screenshots/device_2_rafly.jpg) | ![Device 3 Ahmad](screenshots/device_3_ahmad.jpg) | ![Device 4 Anggara](screenshots/device_4_anggara.jpg) |
+| Device 1 (`Deny Dermawan`) | Device 2 (`rafly kurniawan` & FCM Token) | Device 3 (`Ahmad ilyas`) | Device 4 (`anggara`) | Device 5 (`Muhammad Nathan Jouvasta`) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Device 1 Deny](screenshots/device_1_deny.jpg) | ![Device 2 Rafly](screenshots/device_2_rafly.jpg) | ![Device 3 Ahmad](screenshots/device_3_ahmad.jpg) | ![Device 4 Anggara](screenshots/device_4_anggara.jpg) | ![Device 5 Nathan](screenshots/device_5_nathan.jpg) |
 
 ### 3. Pengujian Push Notification (FCM dengan Gambar)
-| Notifikasi 1 (`info masuk gk`) | Notifikasi 2 (`udah masuk blum wok`) | Notifikasi 3 (`masuk gk - AWAS OMBAK`) | Notifikasi 4 (`masuk gk sekarang`) |
-| :---: | :---: | :---: | :---: |
-| ![Notifikasi 1](screenshots/notif_1_gintama.jpg) | ![Notifikasi 2](screenshots/notif_2_rafly.jpg) | ![Notifikasi 3](screenshots/notif_3_ahmad.jpg) | ![Notifikasi 4](screenshots/notif_4_anggara.jpg) |
+| Notifikasi 1 (`info masuk gk`) | Notifikasi 2 (`udah masuk blum wok`) | Notifikasi 3 (`masuk gk - AWAS OMBAK`) | Notifikasi 4 (`masuk gk sekarang`) | Notifikasi 5 (`masuk gk - isapkan dulu le`) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Notifikasi 1](screenshots/notif_1_gintama.jpg) | ![Notifikasi 2](screenshots/notif_2_rafly.jpg) | ![Notifikasi 3](screenshots/notif_3_ahmad.jpg) | ![Notifikasi 4](screenshots/notif_4_anggara.jpg) | ![Notifikasi 5](screenshots/notif_5_nathan.jpg) |
 
 ### 4. Web Admin (`Notifikasi Kampus`)
 | Data User (Web Admin) | Device Terdaftar (Web Admin) |
@@ -46,9 +46,10 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 - `screenshots/device_2_rafly.jpg` — Dashboard pada perangkat *rafly kurniawan* (`rapli@test.com`) beserta kartu *Info teknis: FCM Token* yang menampilkan token dan tombol *Salin Token*.
 - `screenshots/device_3_ahmad.jpg` — Dashboard pada perangkat *Ahmad ilyas* (`binonghama@test.com`) setelah menyimpan profil (*Profil tersimpan*).
 - `screenshots/device_4_anggara.jpg` — Dashboard terisi lengkap pada perangkat *anggara* (`anggara@test.com`).
-- `screenshots/notif_1_gintama.jpg` s.d. `screenshots/notif_4_anggara.jpg` — Bukti penerimaan Push Notification (FCM) lengkap dengan gambar pada berbagai perangkat uji coba (notifikasi panel & lock screen).
+- `screenshots/device_5_nathan.jpg` — Dashboard terisi lengkap pada perangkat *Muhammad Nathan Jouvasta* (`nathan@test.com`).
+- `screenshots/notif_1_gintama.jpg` s.d. `screenshots/notif_5_nathan.jpg` — Bukti penerimaan Push Notification (FCM) lengkap dengan gambar pada berbagai perangkat uji coba (notifikasi panel & lock screen).
 - `screenshots/data_users.png` — Halaman *Data User* di Web Admin (`Notifikasi Kampus`) yang menampilkan daftar user mahasiswa yang tersinkronisasi di database.
-- `screenshots/list_devices.png` — Halaman *Device Terdaftar* di Web Admin yang menampilkan daftar perangkat Android dan FCM Token aktif.
+- `screenshots/list_devices.png` — Halaman *Device Terdaftar* di Web Admin yang menampilkan daftar 5 perangkat Android dan FCM Token aktif.
 
 ---
 
