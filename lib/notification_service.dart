@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:latihan_firebase_mobile/firebase_options.dart';
 import 'package:latihan_firebase_mobile/notification_detail_screen.dart';
+import 'package:latihan_firebase_mobile/screens/chat_room_screen.dart';
 
 /// Kunci global Navigator, supaya kita bisa pindah halaman
 /// dari luar widget (misalnya saat notifikasi di-klik).
@@ -130,11 +131,28 @@ class NotificationService {
   /// jika aplikasi sedang dibuka, jadi kita tampilkan sendiri.
   static Future<void> _showForegroundNotification(RemoteMessage message) async {
     debugPrint('[FCM] Pesan FOREGROUND: ${message.notification?.title}');
+    final chatId = int.tryParse(message.data['chat_id']?.toString() ?? '');
+    if (message.data['type'] == 'chat' &&
+        chatId != null &&
+        chatId == ChatRoomScreen.activeChatId) {
+      return;
+    }
+
     final notification = message.notification;
-    if (notification == null) return;
+    if (notification == null) return; // contoh: chat_read (data-only)
+
+    // [Materi 10] Pesan dari chat yang SEDANG DIBUKA → tidak perlu pop-up,
+    // ruang chat sudah memperbarui dirinya lewat stream di atas.
+    final isChat = message.data['type'] == 'chat';
+    if (isChat && message.data['chat_id'] == '${ChatRoomScreen.activeChatId}') {
+      return;
+    }
 
     await _localNotif.show(
-      id: notification.hashCode,
+      // [Materi 10] id sama per chat → notifikasi chat yang sama saling menggantikan
+      id: isChat
+          ? 100000 + (int.tryParse('${message.data['chat_id']}') ?? 0)
+          : notification.hashCode,
       title: notification.title,
       body: notification.body,
       notificationDetails: NotificationDetails(
@@ -163,6 +181,26 @@ class NotificationService {
   /// Buka halaman detail notifikasi.
   static void _openDetail(Map<String, dynamic> data) {
     void push() {
+      final chatId = int.tryParse(data['chat_id']?.toString() ?? '');
+      if (data['type'] == 'chat' && chatId != null) {
+        if (ChatRoomScreen.activeChatId == chatId) return;
+        final title =
+            (data['chat_title'] ??
+                    data['sender_name'] ??
+                    data['title'] ??
+                    'Chat')
+                .toString();
+        final seed =
+            int.tryParse((data['sender_id'] ?? '').toString()) ?? chatId;
+        navigatorKey.currentState?.push(
+          MaterialPageRoute(
+            builder: (_) =>
+                ChatRoomScreen(chatId: chatId, title: title, avatarSeed: seed),
+          ),
+        );
+        return;
+      }
+
       navigatorKey.currentState?.push(
         MaterialPageRoute(builder: (_) => NotificationDetailScreen(data: data)),
       );
