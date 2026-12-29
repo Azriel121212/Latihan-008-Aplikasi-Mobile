@@ -8,6 +8,7 @@ import 'package:latihan_firebase_mobile/api/api_config.dart';
 import 'package:latihan_firebase_mobile/models/app_notification.dart';
 import 'package:latihan_firebase_mobile/models/user_profile.dart';
 import 'package:latihan_firebase_mobile/models/chat.dart';
+import 'package:latihan_firebase_mobile/models/run.dart';
 
 typedef _HeaderMap = Map<String, String>;
 typedef _JsonMap = Map<String, dynamic>;
@@ -286,5 +287,42 @@ class ApiService {
 
   static Future<void> markChatRead(int chatId) async {
     await _send('PATCH', '/me/chats/$chatId/read');
+  }
+  // ================================================================
+  //  BAGIAN 4 — Pelacak Lari (Materi 12)
+  // ================================================================
+
+  /// POST /api/me/runs — simpan satu sesi lari baru.
+  static Future<RunSummary> saveRun(NewRun run) async {
+    final json = await _send('POST', '/me/runs', body: run.toJson());
+    return RunSummary.fromJson(json['data'] as Map<String, dynamic>);
+  }
+
+  /// GET /api/me/runs — daftar riwayat lari + total ringkasan.
+  static Future<RunHistoryPage> getRuns({int? beforeId, int limit = 20}) async {
+    final params = <String>[
+      'limit=$limit',
+      if (beforeId != null) 'before_id=$beforeId',
+    ];
+    final json = await _send('GET', '/me/runs?${params.join('&')}');
+    final items = (json['data'] as List)
+        .map((item) => RunSummary.fromJson(item as Map<String, dynamic>))
+        .toList();
+    return RunHistoryPage(
+      items: items,
+      hasMore: json['has_more'] as bool? ?? false,
+      totals: RunTotals.fromJson(json['totals'] as Map<String, dynamic>?),
+    );
+  }
+
+  /// GET /api/me/runs/{id} — detail satu lari lengkap dengan semua titik GPS.
+  static Future<RunDetail> getRunDetail(int runId) async {
+    final json = await _send('GET', '/me/runs/$runId');
+    return RunDetail.fromJson(json['data'] as Map<String, dynamic>);
+  }
+
+  /// DELETE /api/me/runs/{id} — hapus satu riwayat lari.
+  static Future<void> deleteRun(int runId) async {
+    await _send('DELETE', '/me/runs/$runId');
   }
 }
