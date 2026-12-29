@@ -7,6 +7,7 @@ import 'package:latihan_firebase_mobile/fcm_token_card.dart';
 import 'package:latihan_firebase_mobile/models/activity.dart';
 import 'package:latihan_firebase_mobile/models/app_notification.dart';
 import 'package:latihan_firebase_mobile/models/chat.dart';
+import 'package:latihan_firebase_mobile/models/run.dart';
 import 'package:latihan_firebase_mobile/models/user_profile.dart';
 import 'package:latihan_firebase_mobile/notification_detail_screen.dart';
 import 'package:latihan_firebase_mobile/notification_service.dart';
@@ -15,6 +16,8 @@ import 'package:latihan_firebase_mobile/screens/chat_room_screen.dart';
 import 'package:latihan_firebase_mobile/screens/contacts_screen.dart';
 import 'package:latihan_firebase_mobile/screens/inbox_screen.dart';
 import 'package:latihan_firebase_mobile/screens/profile_screen.dart';
+import 'package:latihan_firebase_mobile/screens/run_history_screen.dart';
+import 'package:latihan_firebase_mobile/screens/run_screen.dart';
 import 'package:latihan_firebase_mobile/widgets/chat_widgets.dart';
 import 'package:latihan_firebase_mobile/widgets/dashboard_widgets.dart';
 
@@ -25,6 +28,7 @@ import 'package:latihan_firebase_mobile/widgets/dashboard_widgets.dart';
 ///   2. POST /api/me/devices   → FCM token HP ini didaftarkan ke backend
 ///   3. GET  /api/me/notifications → notifikasi terbaru + jumlah belum dibaca
 ///   4. GET  /api/me/chats → daftar chat + jumlah pesan belum dibaca ([Materi 10])
+///   5. GET  /api/me/runs  → ringkasan total lari ([Materi 12])
 ///
 /// [Materi 10] Tampilan ala WhatsApp: sapaan, kartu Chat, Statistik,
 /// Aktivitas Terbaru, dan Aksi Cepat. Logout & FCM token pindah ke menu (i).
@@ -41,6 +45,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   late Future<UserProfile> _profileFuture;
   NotificationPage? _notifs; // notifikasi terbaru + unreadCount
   ChatList? _chats; // [Materi 10] daftar chat + totalUnread
+  RunTotals? _runTotals; // [Materi 12] ringkasan total lari
   StreamSubscription? _messageSub;
   Timer? _refreshTimer;
 
@@ -84,7 +89,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return profile;
   }
 
-  /// Muat notifikasi & chat (untuk badge, statistik, dan aktivitas terbaru).
+  /// Muat notifikasi, chat, dan ringkasan lari.
   Future<void> _loadUnread() async {
     try {
       final page = await ApiService.getNotifications();
@@ -98,6 +103,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (mounted) setState(() => _chats = chats);
     } on ApiException catch (e) {
       debugPrint('[API] Gagal memuat jumlah chat belum dibaca: $e');
+    }
+    // [Materi 12] ringkasan lari
+    try {
+      final runs = await ApiService.getRuns(limit: 1);
+      if (mounted) setState(() => _runTotals = runs.totals);
+    } on ApiException catch (e) {
+      debugPrint('[API] Gagal memuat ringkasan lari: $e');
     }
   }
 
@@ -136,6 +148,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// [Materi 10]
   Future<void> _openChats() => _go(const ChatListScreen());
+
+  /// [Materi 12]
+  Future<void> _openRunHistory() => _go(const RunHistoryScreen());
+  Future<void> _openRunTracker() => _go(const RunScreen());
 
   Future<void> _openActivity(RecentActivity a) {
     if (a.kind == ActivityKind.chat) {
@@ -269,6 +285,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       chats: _chats?.items ?? const [],
       notifications: _notifs?.items ?? const [],
     );
+    final runTotals = _runTotals;
+    final runSubtitle = (runTotals != null && runTotals.totalRuns > 0)
+        ? '${formatJarak(runTotals.weekDistanceM)} km minggu ini • ${runTotals.totalRuns} sesi'
+        : 'Rekam rute lari dengan GPS';
 
     return RefreshIndicator(
       onRefresh: _loadUnread,
@@ -305,6 +325,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
                 const Icon(Icons.chevron_right, color: Colors.black45),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // [Materi 12] kartu Pelacak Lari
+          DashboardCard(
+            onTap: _openRunHistory,
+            child: Row(
+              children: [
+                const IconBubble(icon: Icons.directions_run),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Pelacak Lari',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        runSubtitle,
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonal(
+                  onPressed: _openRunTracker,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Mulai'),
+                ),
               ],
             ),
           ),
