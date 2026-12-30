@@ -285,10 +285,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       chats: _chats?.items ?? const [],
       notifications: _notifs?.items ?? const [],
     );
-    final runTotals = _runTotals;
-    final runSubtitle = (runTotals != null && runTotals.totalRuns > 0)
-        ? '${formatJarak(runTotals.weekDistanceM)} km minggu ini • ${runTotals.totalRuns} sesi'
-        : 'Rekam rute lari dengan GPS';
 
     return RefreshIndicator(
       onRefresh: _loadUnread,
@@ -329,37 +325,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          // [Materi 12] kartu Pelacak Lari
+          // [Materi 12] kartu Lari: buka pelacak, atau langsung ke Riwayat
           DashboardCard(
-            onTap: _openRunHistory,
+            onTap: _openRunTracker,
             child: Row(
               children: [
-                const IconBubble(icon: Icons.directions_run),
+                IconBubble(
+                  icon: Icons.directions_run,
+                  color: Colors.deepOrange.shade700,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Pelacak Lari',
+                        'Lari',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
-                        runSubtitle,
+                        (_runTotals?.totalRuns ?? 0) > 0
+                            ? 'Total ${formatJarak(_runTotals!.totalDistanceM)} km • ${_runTotals!.totalRuns} lari'
+                            : 'Lacak jarak, waktu & pace lari Anda',
                         style: const TextStyle(color: Colors.black54),
                       ),
                     ],
                   ),
                 ),
-                FilledButton.tonal(
-                  onPressed: _openRunTracker,
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  child: const Text('Mulai'),
+                TextButton(
+                  onPressed: _openRunHistory,
+                  child: const Text('Riwayat'),
                 ),
               ],
             ),

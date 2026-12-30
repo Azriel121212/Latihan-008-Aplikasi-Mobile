@@ -289,39 +289,37 @@ class ApiService {
     await _send('PATCH', '/me/chats/$chatId/read');
   }
   // ================================================================
-  //  BAGIAN 4 — Pelacak Lari (Materi 12)
+  //  BAGIAN 4 — [Materi 12] Pelacak lari
   // ================================================================
 
-  /// POST /api/me/runs — simpan satu sesi lari baru.
+  /// POST /api/me/runs — simpan satu lari (ringkasan + semua titik GPS).
+  /// clientId yang sama boleh dikirim ulang: server tidak membuat data dobel.
   static Future<RunSummary> saveRun(NewRun run) async {
     final json = await _send('POST', '/me/runs', body: run.toJson());
     return RunSummary.fromJson(json['data'] as Map<String, dynamic>);
   }
 
-  /// GET /api/me/runs — daftar riwayat lari + total ringkasan.
+  /// GET /api/me/runs — riwayat lari saya + total.
+  ///   beforeId → halaman berikutnya (lari yang lebih lama)
   static Future<RunHistoryPage> getRuns({int? beforeId, int limit = 20}) async {
-    final params = <String>[
-      'limit=$limit',
-      if (beforeId != null) 'before_id=$beforeId',
-    ];
-    final json = await _send('GET', '/me/runs?${params.join('&')}');
-    final items = (json['data'] as List)
-        .map((item) => RunSummary.fromJson(item as Map<String, dynamic>))
-        .toList();
+    final query = '?limit=$limit${beforeId != null ? '&before_id=$beforeId' : ''}';
+    final json = await _send('GET', '/me/runs$query');
     return RunHistoryPage(
-      items: items,
+      items: (json['data'] as List)
+          .map((item) => RunSummary.fromJson(item as Map<String, dynamic>))
+          .toList(),
       hasMore: json['has_more'] as bool? ?? false,
-      totals: RunTotals.fromJson(json['totals'] as Map<String, dynamic>?),
+      totals: RunTotals.fromJson(json['summary'] as Map<String, dynamic>?),
     );
   }
 
-  /// GET /api/me/runs/{id} — detail satu lari lengkap dengan semua titik GPS.
-  static Future<RunDetail> getRunDetail(int runId) async {
+  /// GET /api/me/runs/{id} — detail + jalur lengkap.
+  static Future<RunDetail> getRun(int runId) async {
     final json = await _send('GET', '/me/runs/$runId');
     return RunDetail.fromJson(json['data'] as Map<String, dynamic>);
   }
 
-  /// DELETE /api/me/runs/{id} — hapus satu riwayat lari.
+  /// DELETE /api/me/runs/{id}
   static Future<void> deleteRun(int runId) async {
     await _send('DELETE', '/me/runs/$runId');
   }

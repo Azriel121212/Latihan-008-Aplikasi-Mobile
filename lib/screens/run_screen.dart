@@ -1,808 +1,510 @@
 import 'dart:async';
-import 'dart:math' as math;
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:latihan_firebase_mobile/api/api_service.dart';
 import 'package:latihan_firebase_mobile/models/run.dart';
+import 'package:latihan_firebase_mobile/screens/run_history_screen.dart';
 import 'package:latihan_firebase_mobile/services/location_service.dart';
 import 'package:latihan_firebase_mobile/services/run_tracker.dart';
-import 'package:latihan_firebase_mobile/widgets/run_map.dart';
+import 'package:latihan_firebase_mobile/widgets/run_widgets.dart';
 
-/// [Materi 12] Halaman utama Pelacak Lari:
-///   • Siap    → cek izin GPS, tampilkan posisi di peta, tombol Mulai.
-///   • Lari    → rekam GPS, update jarak/waktu/pace tiap detik, tombol Jeda & Selesai.
-///   • Jeda    → waktu berhenti, GPS diabaikan, tombol Lanjut & Selesai.
-///   • Selesai → ringkasan rute + split per km, tombol Simpan / Lanjut Lari / Buang.
+/// [Materi 12] Pelacak lari: Siap lari → Sedang lari ⇄ Jeda → Ringkasan → Simpan.
+///
+/// Pembagian tugas:
+///   • LocationService → izin & aliran titik GPS (plugin geolocator)
+///   • RunTracker      → menghitung jarak, waktu, pace, split (Dart murni)
+///   • ApiService      → POST /api/me/runs saat Simpan
+///   • Halaman ini     → hanya menampilkan & meneruskan tombol
 class RunScreen extends StatefulWidget {
-  const RunScreen({super.key, this.onSaved});
-
-  /// Opsional: dipanggil setelah lari berhasil disimpan (misal untuk refresh Dashboard).
-  final VoidCallback? onSaved;
+  const RunScreen({super.key});
 
   @override
   State<RunScreen> createState() => _RunScreenState();
 }
 
 class _RunScreenState extends State<RunScreen> {
-  final _locationService = const LocationService();
   final _tracker = RunTracker();
-  final _mapController = MapController();
+  var _map = MapController();
+  bool _mapReady = false;
 
-  LocationAccessStatus? _permissionStatus;
-  StreamSubscription<Position>? _posSub;
-  Timer? _tickTimer;
-
-  LatLng? _currentLatLng;
-  double? _lastAccuracyM;
-  String? _startLabel;
-  String? _clientId;
-  bool _followUser = true;
-  bool _loadingGps = true;
+  StreamSubscription<Position>? _gpsSub;
+  Timer? _ticker; // memperbarui jam setiap detik
+  Position? _position; // posisi GPS terakhir
+  LocationProblem? _problem;
+  bool _checking = true;
   bool _saving = false;
+
+  String? _street; // nama jalan sekarang (papan nama di atas)
+  String? _startLabel; // nama jalan saat Start
+  DateTime _lastStreetLookup = DateTime(2000);
+
+  RunStatus get _status => _tracker.status;
 
   @override
   void initState() {
     super.initState();
-    _initLocation();
+    _prepareGps();
   }
 
   @override
   void dispose() {
-    _posSub?.cancel();
-    _tickTimer?.cancel();
+    _gpsSub?.cancel();
+    _ticker?.cancel();
     super.dispose();
   }
 
-  Future<void> _initLocation() async {
-    setState(() => _loadingGps = true);
-    final status = await _locationService.ensurePermission();
+  // ---------------------------------------------------------------- GPS
+
+  /// 1. Cek izin, 2. tampilkan posisi terakhir, 3. dengarkan GPS (mode biasa)
+  Future<void> _prepareGps() async {
+    setState(() => _checking = true);
+    final problem = await LocationService.check();
     if (!mounted) return;
-    setState(() => _permissionStatus = status);
+    setState(() {
+      _problem = problem;
+      _checking = false;
+    });
+    if (problem != null) return;
 
-    if (status == LocationAccessStatus.granted) {
-      final pos = await _locationService.getCurrentPosition();
-      if (!mounted) return;
-      if (pos != null) {
-        final latLng = LatLng(pos.latitude, pos.longitude);
-        setState(() {
-          _currentLatLng = latLng;
-          _lastAccuracyM = pos.accuracy;
-        });
-        _moveCamera(latLng);
-      }
-      _startListeningGps();
-    }
-
-    if (mounted) setState(() => _loadingGps = false);
+    final last = await LocationService.lastKnown();
+    if (last != null && mounted && _position == null) _onPosition(last);
+    _listen(background: false);
   }
 
-  void _startListeningGps() {
-    _posSub?.cancel();
-    _posSub = _locationService.positionStream().listen((pos) {
-      final latLng = LatLng(pos.latitude, pos.longitude);
-      final accepted = _tracker.addPosition(
-        pos.latitude,
-        pos.longitude,
-        accuracy: pos.accuracy,
-      );
+  /// Ganti aliran GPS. background: true saat lari (notifikasi "Sedang lari").
+  void _listen({required bool background}) {
+    _gpsSub?.cancel();
+    _gpsSub = LocationService.positions(background: background).listen(
+      _onPosition,
+      onError: (Object e) {
+        debugPrint('[GPS] $e');
+        if (mounted) setState(() => _problem = LocationProblem.gpsOff);
+      },
+    );
+  }
 
-      // Ambil nama lokasi awal sekali saja begitu titik pertama terekam
-      if (accepted && _tracker.points.length == 1 && _startLabel == null) {
-        _resolveStartLabel(pos.latitude, pos.longitude);
-      }
+  void _onPosition(Position pos) {
+    // Titik diteruskan ke RunTracker; ia sendiri yang memutuskan dipakai atau tidak
+    _tracker.addPosition(pos.latitude, pos.longitude, accuracy: pos.accuracy);
+    setState(() => _position = pos);
 
-      if (!mounted) return;
-      setState(() {
-        _currentLatLng = latLng;
-        _lastAccuracyM = pos.accuracy;
+    if (_mapReady) {
+      _map.move(LatLng(pos.latitude, pos.longitude), _map.camera.zoom);
+    }
+    // Nama jalan: paling sering 1x per 45 detik (hemat kuota & baterai)
+    if (DateTime.now().difference(_lastStreetLookup).inSeconds > 45) {
+      _lastStreetLookup = DateTime.now();
+      LocationService.streetName(pos.latitude, pos.longitude).then((name) {
+        if (mounted && name != null) setState(() => _street = name);
       });
-
-      if (_followUser && _tracker.status != RunStatus.selesai) {
-        _moveCamera(latLng);
-      }
-    }, onError: (_) {});
-  }
-
-  Future<void> _resolveStartLabel(double lat, double lng) async {
-    final label = await _locationService.resolveStartLabel(lat, lng);
-    if (!mounted || label == null) return;
-    setState(() => _startLabel = label);
-  }
-
-  void _moveCamera(LatLng target) {
-    try {
-      _mapController.move(target, _mapController.camera.zoom);
-    } catch (_) {
-      // Abaikan jika peta belum selesai dirender
     }
   }
 
-  String _generateClientId() {
-    final now = DateTime.now().microsecondsSinceEpoch;
-    final rand = math.Random().nextInt(999999).toString().padLeft(6, '0');
-    return 'run-$now-$rand';
-  }
+  // ---------------------------------------------------------------- TOMBOL
 
-  void _startRun() {
-    if (_permissionStatus != LocationAccessStatus.granted) {
-      _initLocation();
-      return;
-    }
-
+  Future<void> _start() async {
     _tracker.start();
-    _startLabel = null;
-    _clientId = _generateClientId();
-    _followUser = true;
-
-    // Masukkan posisi terakhir sebagai titik awal jika sudah tersedia
-    if (_currentLatLng != null) {
-      final acc = _lastAccuracyM ?? 0;
-      if (_tracker.addPosition(
-        _currentLatLng!.latitude,
-        _currentLatLng!.longitude,
-        accuracy: acc,
-      )) {
-        _resolveStartLabel(_currentLatLng!.latitude, _currentLatLng!.longitude);
-      }
+    _startLabel = _street;
+    _listen(background: true);
+    _startTicker();
+    // Titik awal = posisi sekarang (jika akurat)
+    if (_position != null) {
+      _tracker.addPosition(
+        _position!.latitude,
+        _position!.longitude,
+        accuracy: _position!.accuracy,
+      );
     }
-
-    _startTicker();
     setState(() {});
   }
 
-  void _pauseRun() {
-    _tracker.pause();
-    _tickTimer?.cancel();
-    setState(() {});
+  void _togglePause() {
+    setState(() => _status == RunStatus.lari ? _tracker.pause() : _tracker.resume());
   }
 
-  void _resumeRun() {
-    _tracker.resume();
-    _followUser = true;
-    _startTicker();
-    setState(() {});
-  }
-
-  void _finishRun() {
+  void _finish() {
     _tracker.finish();
-    _tickTimer?.cancel();
+    _ticker?.cancel();
+    _mapReady = false; // peta lama diganti peta ringkasan
+    _listen(background: false); // notifikasi "Sedang lari" hilang
+    setState(() {});
+  }
+
+  void _resumeFromSummary() {
+    _tracker.resume();
+    _map = MapController(); // peta lari dibuat ulang → controller baru
+    _listen(background: true);
+    _startTicker();
     setState(() {});
   }
 
   void _startTicker() {
-    _tickTimer?.cancel();
-    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _tracker.status == RunStatus.lari) {
-        setState(() {});
-      }
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
     });
   }
 
-  Future<void> _confirmDiscard() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Buang sesi lari?'),
-        content: const Text(
-          'Data lari yang belum disimpan akan hilang permanen.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Buang'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && mounted) {
-      _tickTimer?.cancel();
-      _tracker.reset();
-      _startLabel = null;
-      _clientId = null;
-      setState(() {});
+  Future<void> _save() async {
+    if (!_tracker.canSave) {
+      _snack('Lari terlalu pendek untuk disimpan (minimal 10 meter).');
+      return;
     }
-  }
-
-  Future<void> _saveRun() async {
-    if (!_tracker.canSave || _saving) return;
-
     setState(() => _saving = true);
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? 'anon';
+    // client_id tetap sama walau Simpan ditekan berkali-kali → tidak dobel di server
+    final run = _tracker.toNewRun(
+      clientId: '$uid-${_tracker.startedAt!.millisecondsSinceEpoch}',
+      startLabel: _startLabel,
+    );
     try {
-      final newRun = _tracker.toNewRun(
-        clientId: _clientId ?? _generateClientId(),
-        startLabel: _startLabel,
-      );
-      await ApiService.saveRun(newRun);
+      await ApiService.saveRun(run);
       if (!mounted) return;
-
-      widget.onSaved?.call();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lari berhasil disimpan ke server!')),
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const RunHistoryScreen()),
       );
-
-      _tracker.reset();
-      _startLabel = null;
-      _clientId = null;
-      setState(() {});
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: Colors.red),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal menyimpan lari: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      setState(() => _saving = false);
+      // Data lari TIDAK hilang: masih ada di memori, user bisa menekan Simpan lagi
+      _snack('Gagal menyimpan: ${e.message}', retry: _save);
     }
   }
 
-  Future<bool> _handleBackPress() async {
-    if (_tracker.status == RunStatus.siap) return true;
+  Future<void> _openHistory() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const RunHistoryScreen(openedFromTracker: true)),
+      );
+
+  void _snack(String text, {VoidCallback? retry}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(text),
+      action: retry == null ? null : SnackBarAction(label: 'Coba lagi', onPressed: retry),
+    ));
+  }
+
+  /// Tombol kembali saat sedang lari → tanya dulu, data belum disimpan
+  Future<void> _confirmLeave() async {
     final leave = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Keluar dari pelacak lari?'),
-        content: const Text(
-          'Sesi lari sedang berjalan/belum disimpan. Jika keluar, data ini akan dibuang.',
-        ),
+      builder: (_) => AlertDialog(
+        title: const Text('Keluar dari pelacak?'),
+        content: const Text('Lari ini belum disimpan dan akan hilang.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Tetap di sini'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Keluar'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Keluar')),
         ],
       ),
     );
-    return leave == true;
+    if (leave == true && mounted) Navigator.pop(context);
   }
+
+  // ---------------------------------------------------------------- TAMPILAN
 
   @override
   Widget build(BuildContext context) {
-    final isSelesai = _tracker.status == RunStatus.selesai;
-
+    final pos = _position == null ? null : LatLng(_position!.latitude, _position!.longitude);
+    final done = _status == RunStatus.selesai;
     return PopScope(
-      canPop: _tracker.status == RunStatus.siap,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final navigator = Navigator.of(context);
-        if (await _handleBackPress() && mounted) {
-          navigator.pop();
-        }
+      canPop: _status == RunStatus.siap,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(isSelesai ? 'Ringkasan Lari' : 'Pelacak Lari'),
-          actions: [
-            if (!isSelesai && _permissionStatus == LocationAccessStatus.granted)
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: _GpsBadge(
-                  loading: _loadingGps,
-                  accuracyM: _lastAccuracyM,
+        backgroundColor: RunColors.ground,
+        body: LayoutBuilder(builder: (context, box) {
+          final mapHeight = done ? box.maxHeight * 0.4 : box.maxHeight;
+          return Stack(
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: mapHeight,
+                child: RunMap(
+                  // key berubah saat ringkasan → peta dibuat ulang & memuat seluruh jalur
+                  key: ValueKey(done),
+                  controller: done ? null : _map,
+                  points: _tracker.points,
+                  kmMarkers: _tracker.kmMarkers,
+                  current: done ? null : pos,
+                  fitRoute: done,
+                  fitPadding: const EdgeInsets.fromLTRB(32, 60, 32, 48),
+                  onReady: done ? null : () => _mapReady = true,
                 ),
               ),
-          ],
-        ),
-        body: isSelesai ? _buildSummaryBody() : _buildTrackingBody(),
+              if (_status == RunStatus.siap) ..._ready(),
+              if (_status == RunStatus.lari || _status == RunStatus.jeda) ..._active(),
+              if (done) _summary(top: mapHeight - 24),
+            ],
+          );
+        }),
       ),
     );
   }
 
-  Widget _buildTrackingBody() {
-    final status = _tracker.status;
-    return Column(
-      children: [
-        if (_permissionStatus != null &&
-            _permissionStatus != LocationAccessStatus.granted)
-          _PermissionBanner(
-            status: _permissionStatus!,
-            onRetry: _initLocation,
-            onOpenSettings: () async {
-              if (_permissionStatus == LocationAccessStatus.serviceDisabled) {
-                await _locationService.openLocationSettings();
-              } else {
-                await _locationService.openAppSettings();
-              }
-            },
-          ),
-
-        // Area Peta
-        Expanded(
-          child: Stack(
-            children: [
-              RunMap(
-                points: _tracker.points,
-                kmMarkers: _tracker.kmMarkers,
-                currentPosition: _currentLatLng,
-                mapController: _mapController,
-              ),
-              if (_currentLatLng != null)
-                Positioned(
-                  right: 14,
-                  bottom: 14,
-                  child: FloatingActionButton.small(
-                    heroTag: 'recenter_gps',
-                    onPressed: () {
-                      setState(() => _followUser = true);
-                      _moveCamera(_currentLatLng!);
-                    },
-                    child: const Icon(Icons.my_location),
-                  ),
+  /// Layar 1 — Siap lari
+  List<Widget> _ready() {
+    final (String gpsText, Color gpsColor) = switch (_position?.accuracy) {
+      final double a when a <= 20 => ('GPS akurat', RunColors.green),
+      final double a => ('GPS lemah (±${a.round()} m)', Colors.orange.shade800),
+      null => ('Mencari GPS...', RunColors.paused),
+    };
+    return [
+      Positioned(
+        left: 16,
+        right: 16,
+        top: 0,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                MapChip(
+                  onTap: () => Navigator.maybePop(context),
+                  child: const Icon(Icons.arrow_back, size: 20, semanticLabel: 'Kembali'),
                 ),
-            ],
+                const SizedBox(width: 8),
+                MapChip(
+                  child: Row(children: [
+                    Container(width: 10, height: 10, decoration: BoxDecoration(color: gpsColor, shape: BoxShape.circle)),
+                    const SizedBox(width: 8),
+                    Text(gpsText),
+                  ]),
+                ),
+                const Spacer(),
+                MapChip(
+                  onTap: _openHistory,
+                  child: const Row(children: [Icon(Icons.history, size: 18), SizedBox(width: 8), Text('Riwayat')]),
+                ),
+              ],
+            ),
           ),
         ),
-
-        // Panel Metrik & Tombol Kontrol
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black12,
-                blurRadius: 10,
-                offset: Offset(0, -2),
-              ),
-            ],
-          ),
+      ),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: RunSheet(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (status == RunStatus.jeda)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'DIJEDA',
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                ),
-
-              // Jarak utama
+              const Text('Siap lari?', style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800, height: 1, color: RunColors.ink)),
+              const SizedBox(height: 8),
               Text(
-                formatJarak(_tracker.distanceM),
-                style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+                _problem?.message ??
+                    '${_street != null ? 'Mulai dari $_street. ' : ''}Jarak dihitung sejak Anda menekan Start.',
+                style: TextStyle(fontSize: 17, color: _problem != null ? Colors.red.shade800 : RunColors.muted),
               ),
-              Text(
-                'KILOMETER',
-                style: Theme.of(context).textTheme.labelMedium
-                    ?.copyWith(letterSpacing: 1.5, color: Colors.grey),
-              ),
-              const SizedBox(height: 16),
-
-              // Durasi, Pace Rata-rata, Pace Kini
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _MetricTile(
-                    label: 'Waktu',
-                    value: formatDurasi(_tracker.elapsedS),
-                  ),
-                  _MetricTile(
-                    label: 'Pace Rata-rata',
-                    value: '${formatPace(_tracker.avgPaceS)} /km',
-                  ),
-                  _MetricTile(
-                    label: 'Pace Kini',
-                    value: '${formatPace(_tracker.currentPaceS)} /km',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Tombol aksi sesuai status
-              if (status == RunStatus.siap)
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: FilledButton.icon(
-                    onPressed: _startRun,
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text(
-                      'MULAI LARI',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                )
-              else if (status == RunStatus.lari)
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 52,
-                        child: FilledButton.tonalIcon(
-                          onPressed: _pauseRun,
-                          icon: const Icon(Icons.pause),
-                          label: const Text('Jeda'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 52,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.red.shade600,
-                          ),
-                          onPressed: _finishRun,
-                          icon: const Icon(Icons.stop),
-                          label: const Text('Selesai'),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else if (status == RunStatus.jeda)
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 52,
-                        child: FilledButton.icon(
-                          onPressed: _resumeRun,
-                          icon: const Icon(Icons.play_arrow),
-                          label: const Text('Lanjut'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 52,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.red.shade600,
-                          ),
-                          onPressed: _finishRun,
-                          icon: const Icon(Icons.stop),
-                          label: const Text('Selesai'),
-                        ),
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 24),
+              if (_problem != null)
+                RunButton(label: _problem!.action, fontSize: 20, onPressed: _fixProblem)
+              else
+                RunButton(
+                  label: 'Start',
+                  fontSize: 32,
+                  height: 76,
+                  busy: _checking,
+                  // Tunggu titik GPS pertama agar titik awal tepat
+                  onPressed: _position == null ? null : _start,
                 ),
             ],
           ),
         ),
-      ],
-    );
+      ),
+    ];
   }
 
-  Widget _buildSummaryBody() {
-    final splits = _tracker.allSplits;
-    final canSave = _tracker.canSave;
+  Future<void> _fixProblem() async {
+    switch (_problem) {
+      case LocationProblem.gpsOff:
+        await LocationService.openLocationSettings();
+      case LocationProblem.deniedForever:
+        await LocationService.openAppSettings();
+      case LocationProblem.denied || null:
+        break;
+    }
+    await _prepareGps(); // cek ulang setelah kembali dari pengaturan
+  }
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        // Peta Rute Lengkap
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
-            height: 240,
-            child: RunMap(
-              points: _tracker.points,
-              kmMarkers: _tracker.kmMarkers,
-              fitRoute: true,
-              showEndMarker: true,
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Info Waktu & Lokasi
-        if (_tracker.startedAt != null)
-          Text(
-            '${formatTanggalLari(_tracker.startedAt!)} • ${formatJam(_tracker.startedAt!)}',
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(color: Colors.grey.shade600),
-          ),
-        if (_startLabel != null) ...[
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              const Icon(Icons.place, size: 16, color: Colors.deepOrange),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  _startLabel!,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 16),
-
-        // Kartu Statistik Utama
-        Card(
+  /// Layar 2 & 3 — Sedang lari / Jeda
+  List<Widget> _active() {
+    final paused = _status == RunStatus.jeda;
+    return [
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _MetricTile(
-                  label: 'Jarak',
-                  value: '${formatJarak(_tracker.distanceM)} km',
-                ),
-                _MetricTile(
-                  label: 'Durasi',
-                  value: formatDurasi(_tracker.elapsedS),
-                ),
-                _MetricTile(
-                  label: 'Pace',
-                  value: '${formatPace(_tracker.avgPaceS)} /km',
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.only(top: 8),
+            child: Center(child: _StreetPlate(text: paused ? 'Lari dijeda' : (_street ?? 'Sedang lari'), paused: paused)),
           ),
         ),
-        const SizedBox(height: 16),
-
-        // Pesan jika jarak terlalu pendek untuk disimpan
-        if (!canSave)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.amber),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Jarak lari minimal 10 meter dan 2 titik GPS agar bisa disimpan.',
-                  ),
+      ),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: RunSheet(
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(formatJarak(_tracker.distanceM),
+                        style: runNumber(112, color: paused ? RunColors.paused : RunColors.ink)),
+                    const SizedBox(width: 10),
+                    Text('km', style: runNumber(34, color: paused ? RunColors.paused : RunColors.ink)),
+                  ],
                 ),
-              ],
-            ),
-          ),
-
-        // Daftar Split per Kilometer
-        if (splits.isNotEmpty) ...[
-          Text(
-            'Split per Kilometer',
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                for (var i = 0; i < splits.length; i++) ...[
-                  if (i > 0) const Divider(height: 1),
-                  ListTile(
-                    dense: true,
-                    leading: CircleAvatar(
-                      radius: 14,
-                      child: Text(
-                        '${splits[i].km}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    title: Text(
-                      splits[i].isPartial
-                          ? 'KM ${splits[i].km} (${splits[i].distanceM} m)'
-                          : 'KM ${splits[i].km}',
-                    ),
-                    trailing: Text(
-                      '${formatPace(splits[i].paceS)} /km',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(child: RunStat(value: formatDurasi(_tracker.elapsedS), label: 'Waktu')),
+                  Expanded(child: RunStat(value: formatPace(_tracker.currentPaceS), label: 'Pace kini /km')),
+                  Expanded(child: RunStat(value: formatPace(_tracker.avgPaceS), label: 'Rata-rata /km')),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: RunButton(label: paused ? 'Lanjut' : 'Jeda', outlined: true, onPressed: _togglePause),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 3,
+                    child: RunButton(label: 'Finish', color: RunColors.finish, fontSize: 30, onPressed: _finish),
                   ),
                 ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// Layar 4 — Ringkasan setelah Finish
+  Widget _summary({required double top}) {
+    final started = _tracker.startedAt ?? DateTime.now();
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: top,
+      bottom: 0,
+      child: RunSheet(
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Lari selesai', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                      Text(formatTanggalLari(started), style: const TextStyle(fontSize: 15, color: RunColors.muted)),
+                    ],
+                  ),
+                ),
+                Text(formatJarak(_tracker.distanceM), style: runNumber(68)),
+                const SizedBox(width: 6),
+                Text('km', style: runNumber(24)),
               ],
             ),
-          ),
-          const SizedBox(height: 20),
-        ],
-
-        // Tombol Simpan
-        SizedBox(
-          width: double.infinity,
-          height: 50,
-          child: FilledButton.icon(
-            onPressed: canSave && !_saving ? _saveRun : null,
-            icon: _saving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.cloud_upload),
-            label: Text(_saving ? 'Menyimpan...' : 'Simpan Lari'),
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // Tombol Lanjut Lari & Buang
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _saving ? null : _resumeRun,
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Lanjut Lari'),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: const BoxDecoration(
+                border: Border.symmetric(horizontal: BorderSide(color: RunColors.line)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: RunStat(
+                        value: formatDurasi(_tracker.elapsedS), label: 'Waktu lari', align: CrossAxisAlignment.start),
+                  ),
+                  Expanded(
+                    child: RunStat(
+                        value: formatPace(_tracker.avgPaceS), label: 'Pace rata-rata /km', align: CrossAxisAlignment.start),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
-                onPressed: _saving ? null : _confirmDiscard,
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Buang'),
-              ),
+            const SizedBox(height: 14),
+            const Text('Pace tiap kilometer', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Expanded(child: SingleChildScrollView(child: SplitBars(splits: _tracker.allSplits))),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: RunButton(
+                      label: 'Lanjut lari', outlined: true, height: 56, fontSize: 17, onPressed: _saving ? null : _resumeFromSummary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: RunButton(label: 'Simpan', height: 56, fontSize: 18, busy: _saving, onPressed: _save),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 }
 
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({required this.label, required this.value});
+/// Papan nama jalan hijau (seperti rambu jalan) — gelap saat jeda
+class _StreetPlate extends StatelessWidget {
+  final String text;
+  final bool paused;
 
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: Colors.grey.shade600),
-        ),
-      ],
-    );
-  }
-}
-
-class _GpsBadge extends StatelessWidget {
-  const _GpsBadge({required this.loading, required this.accuracyM});
-
-  final bool loading;
-  final double? accuracyM;
+  const _StreetPlate({required this.text, required this.paused});
 
   @override
   Widget build(BuildContext context) {
-    final good = accuracyM != null && accuracyM! <= RunTracker.maxAccuracyM;
-    final color = loading
-        ? Colors.grey
-        : good
-        ? Colors.green
-        : Colors.orange;
-    final label = loading
-        ? 'Mencari GPS...'
-        : accuracyM == null
-        ? 'GPS Siap'
-        : 'GPS ±${accuracyM!.round()}m';
-
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16),
+        color: paused ? RunColors.ink : RunColors.green,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: const [BoxShadow(color: Color(0x3814231C), blurRadius: 10, offset: Offset(0, 2))],
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.gps_fixed, size: 14, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PermissionBanner extends StatelessWidget {
-  const _PermissionBanner({
-    required this.status,
-    required this.onRetry,
-    required this.onOpenSettings,
-  });
-
-  final LocationAccessStatus status;
-  final VoidCallback onRetry;
-  final VoidCallback onOpenSettings;
-
-  @override
-  Widget build(BuildContext context) {
-    final msg = switch (status) {
-      LocationAccessStatus.serviceDisabled =>
-        'GPS HP mati. Nyalakan lokasi untuk mulai melacak lari.',
-      LocationAccessStatus.denied =>
-        'Izin lokasi dibutuhkan untuk merekam rute lari.',
-      LocationAccessStatus.deniedForever =>
-        'Izin lokasi ditolak permanen. Aktifkan di Pengaturan aplikasi.',
-      LocationAccessStatus.granted => '',
-    };
-
-    return Material(
-      color: Colors.orange.shade50,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          children: [
-            const Icon(Icons.location_off, color: Colors.deepOrange),
-            const SizedBox(width: 10),
-            Expanded(child: Text(msg, style: const TextStyle(fontSize: 13))),
-            TextButton(
-              onPressed: status == LocationAccessStatus.denied
-                  ? onRetry
-                  : onOpenSettings,
-              child: Text(
-                status == LocationAccessStatus.denied
-                    ? 'Izinkan'
-                    : 'Pengaturan',
-              ),
-            ),
-          ],
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 300),
+        padding: const EdgeInsets.fromLTRB(18, 5, 18, 7),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.white, width: 2),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600),
         ),
       ),
     );

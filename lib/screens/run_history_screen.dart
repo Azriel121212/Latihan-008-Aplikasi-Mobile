@@ -3,20 +3,25 @@ import 'package:latihan_firebase_mobile/api/api_service.dart';
 import 'package:latihan_firebase_mobile/models/run.dart';
 import 'package:latihan_firebase_mobile/screens/run_detail_screen.dart';
 import 'package:latihan_firebase_mobile/screens/run_screen.dart';
-import 'package:latihan_firebase_mobile/widgets/run_map.dart';
+import 'package:latihan_firebase_mobile/widgets/run_widgets.dart';
 
-/// [Materi 12] Halaman Riwayat Lari:
-/// menampilkan ringkasan total lari user, daftar sesi lari dengan preview rute,
-/// pagination ("Muat lebih banyak"), serta navigasi ke Detail & Pelacak Lari.
+/// [Materi 12] Riwayat lari user yang login — data dari GET /api/me/runs.
+///
+/// Riwayat disimpan di SERVER (MySQL), bukan di HP: login di HP lain →
+/// riwayat yang sama tetap muncul. Daftar dimuat per halaman (20 lari),
+/// "Muat lebih banyak" memakai ?before_id= (id lari terakhir di daftar).
 class RunHistoryScreen extends StatefulWidget {
-  const RunHistoryScreen({super.key});
+  /// true jika dibuka dari tombol "Riwayat" di pelacak (pelacak masih terbuka di belakang)
+  final bool openedFromTracker;
+
+  const RunHistoryScreen({super.key, this.openedFromTracker = false});
 
   @override
   State<RunHistoryScreen> createState() => _RunHistoryScreenState();
 }
 
 class _RunHistoryScreenState extends State<RunHistoryScreen> {
-  final List<RunSummary> _items = [];
+  final List<RunSummary> _runs = [];
   RunTotals _totals = const RunTotals();
   bool _hasMore = false;
   bool _loading = true;
@@ -26,326 +31,203 @@ class _RunHistoryScreenState extends State<RunHistoryScreen> {
   @override
   void initState() {
     super.initState();
-    _loadInitial();
+    _load();
   }
 
-  Future<void> _loadInitial() async {
+  /// Muat halaman pertama (juga dipakai tarik-untuk-refresh)
+  Future<void> _load() async {
     setState(() {
-      _loading = true;
+      _loading = _runs.isEmpty;
       _error = null;
     });
     try {
       final page = await ApiService.getRuns();
       if (!mounted) return;
       setState(() {
-        _items
+        _runs
           ..clear()
           ..addAll(page.items);
         _totals = page.totals;
         _hasMore = page.hasMore;
-        _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Gagal memuat riwayat lari: $e';
-        _loading = false;
-      });
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _loadMore() async {
-    if (_loadingMore || !_hasMore || _items.isEmpty) return;
+    if (_loadingMore || _runs.isEmpty) return;
     setState(() => _loadingMore = true);
     try {
-      final page = await ApiService.getRuns(beforeId: _items.last.id);
+      final page = await ApiService.getRuns(beforeId: _runs.last.id);
       if (!mounted) return;
       setState(() {
-        _items.addAll(page.items);
-        _totals = page.totals;
+        _runs.addAll(page.items);
         _hasMore = page.hasMore;
-        _loadingMore = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: Colors.red),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal memuat data tambahan: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
-  Future<void> _openTracker() async {
-    var saved = false;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => RunScreen(onSaved: () => saved = true)),
-    );
-    if (saved && mounted) {
-      _loadInitial();
-    }
-  }
-
-  Future<void> _openDetail(RunSummary item) async {
+  Future<void> _openDetail(RunSummary run) async {
     final deleted = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => RunDetailScreen(runId: item.id, summary: item),
-      ),
+      MaterialPageRoute(builder: (_) => RunDetailScreen(summary: run)),
     );
-    if (deleted == true && mounted) {
-      _loadInitial();
+    if (deleted == true) _load();
+  }
+
+  /// "Lari baru": jika halaman ini dibuka dari pelacak, cukup kembali ke sana;
+  /// jika tidak, ganti halaman ini dengan pelacak (tidak menumpuk halaman).
+  void _newRun() {
+    if (widget.openedFromTracker) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const RunScreen()));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat Lari')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openTracker,
-        icon: const Icon(Icons.directions_run),
-        label: const Text('Mulai Lari'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null && _items.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.error_outline,
-                      size: 48,
-                      color: Colors.red,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(_error!, textAlign: TextAlign.center),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: _loadInitial,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Coba Lagi'),
-                    ),
-                  ],
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.arrow_back),
+                  tooltip: 'Kembali',
+                  style: IconButton.styleFrom(padding: EdgeInsets.zero),
                 ),
               ),
-            )
-          : RefreshIndicator(
-              onRefresh: _loadInitial,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  _TotalsHeader(totals: _totals),
-                  const SizedBox(height: 16),
-                  if (_items.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 48),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.directions_run,
-                            size: 56,
-                            color: Colors.grey.shade400,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Belum ada riwayat lari',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Tekan tombol Mulai Lari untuk merekam sesi pertamamu.',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: Colors.grey.shade600),
-                          ),
-                        ],
-                      ),
-                    )
-                  else ...[
-                    for (final item in _items)
-                      _RunHistoryCard(
-                        item: item,
-                        onTap: () => _openDetail(item),
-                      ),
-                    if (_hasMore)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Center(
-                          child: OutlinedButton(
-                            onPressed: _loadingMore ? null : _loadMore,
-                            child: _loadingMore
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Text('Muat lebih banyak'),
-                          ),
+                  const Expanded(
+                    child: Text('Riwayat', style: TextStyle(fontSize: 40, height: 1, fontWeight: FontWeight.w800)),
+                  ),
+                  Text.rich(
+                    TextSpan(
+                      style: const TextStyle(fontSize: 16, color: RunColors.muted),
+                      children: [
+                        const TextSpan(text: 'Total '),
+                        TextSpan(
+                          text: '${formatJarak(_totals.totalDistanceM)} km',
+                          style: const TextStyle(color: RunColors.ink, fontWeight: FontWeight.w600),
                         ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${_totals.totalRuns} lari • ${formatDurasi(_totals.totalDurationS)} • '
+                '7 hari terakhir ${formatJarak(_totals.weekDistanceM)} km',
+                style: const TextStyle(color: RunColors.muted),
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: RunColors.line),
+              Expanded(child: _list()),
+              const SizedBox(height: 12),
+              RunButton(label: 'Lari baru', height: 60, fontSize: 19, onPressed: _newRun),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _list() {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null && _runs.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, size: 56, color: Colors.grey),
+            const SizedBox(height: 8),
+            Text(_error!, textAlign: TextAlign.center),
+            TextButton(onPressed: _load, child: const Text('Coba lagi')),
+          ],
+        ),
+      );
+    }
+    if (_runs.isEmpty) {
+      return const Center(
+        child: Text('Belum ada lari tersimpan.\nTekan "Lari baru" untuk mulai.',
+            textAlign: TextAlign.center, style: TextStyle(color: RunColors.muted)),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: EdgeInsets.zero,
+        itemCount: _runs.length + (_hasMore ? 1 : 0),
+        separatorBuilder: (_, _) => const Divider(height: 1, color: RunColors.line),
+        itemBuilder: (context, i) {
+          if (i == _runs.length) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: _loadingMore
+                  ? const Center(child: CircularProgressIndicator())
+                  : TextButton(onPressed: _loadMore, child: const Text('Muat lebih banyak')),
+            );
+          }
+          return RunTile(run: _runs[i], onTap: () => _openDetail(_runs[i]));
+        },
+      ),
+    );
+  }
+}
+
+/// Satu baris riwayat: gambar jalur + tanggal + jarak + waktu & pace
+class RunTile extends StatelessWidget {
+  final RunSummary run;
+  final VoidCallback onTap;
+
+  const RunTile({super.key, required this.run, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            RouteThumbnail(points: run.preview),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(formatTanggalLari(run.startedAt), style: const TextStyle(fontSize: 15, color: RunColors.muted)),
+                  const SizedBox(height: 4),
+                  Text('${formatJarak(run.distanceM)} km', style: runNumber(32)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${formatDurasi(run.durationS)}, pace ${formatPace(run.avgPaceS)} /km',
+                    style: const TextStyle(fontSize: 15),
+                  ),
                 ],
               ),
             ),
-    );
-  }
-}
-
-class _TotalsHeader extends StatelessWidget {
-  const _TotalsHeader({required this.totals});
-
-  final RunTotals totals;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      color: scheme.primaryContainer.withValues(alpha: 0.45),
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Ringkasan Lari',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _TotalStat(
-                  label: 'Total Jarak',
-                  value: '${formatJarak(totals.totalDistanceM)} km',
-                ),
-                _TotalStat(
-                  label: 'Minggu Ini',
-                  value: '${formatJarak(totals.weekDistanceM)} km',
-                ),
-                _TotalStat(label: 'Sesi', value: '${totals.totalRuns}x'),
-                _TotalStat(
-                  label: 'Terjauh',
-                  value: '${formatJarak(totals.longestDistanceM)} km',
-                ),
-              ],
-            ),
+            const Icon(Icons.chevron_right, color: Colors.black38),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TotalStat extends StatelessWidget {
-  const _TotalStat({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          value,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: Colors.grey.shade700),
-        ),
-      ],
-    );
-  }
-}
-
-class _RunHistoryCard extends StatelessWidget {
-  const _RunHistoryCard({required this.item, required this.onTap});
-
-  final RunSummary item;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              RunRoutePreview(points: item.preview, size: 64),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${formatTanggalLari(item.startedAt)} • ${formatJam(item.startedAt)}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: Colors.grey.shade600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${formatJarak(item.distanceM)} km',
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${formatDurasi(item.durationS)}  •  ${formatPace(item.avgPaceS)} /km',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    if (item.startLabel != null &&
-                        item.startLabel!.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        item.startLabel!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right, color: Colors.grey),
-            ],
-          ),
         ),
       ),
     );
