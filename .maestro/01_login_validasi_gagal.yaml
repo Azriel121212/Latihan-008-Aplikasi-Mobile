@@ -1,0 +1,13 @@
+appId: com.example.latihan_firebase_mobile
+---
+# Usecase 1 (Negatif): Validasi form login saat email/password kosong & format salah
+- launchApp:
+    clearState: true
+- assertVisible: "Selamat Datang"
+- tapOn: "Masuk"
+- assertVisible: "Email wajib diisi"
+- assertVisible: "Password wajib diisi"
+- tapOn: "Contoh: student1@test.com"
+- inputText: "email-tidak-valid"
+- tapOn: "Masuk"
+- assertVisible: "Format email tidak valid"

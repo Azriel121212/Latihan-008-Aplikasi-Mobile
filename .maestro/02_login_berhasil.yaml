@@ -1,0 +1,30 @@
+appId: com.example.latihan_firebase_mobile
+env:
+  EMAIL: "student1@test.com"
+  PASSWORD: "password123"
+---
+# Usecase 2 (Positif): Login dengan akun Firebase valid -> masuk Dashboard -> Logout
+# Jalankan dengan akun Anda sendiri:
+#   maestro test .maestro/02_login_berhasil.yaml -e EMAIL=email@anda.com -e PASSWORD=passanda
+- launchApp:
+    clearState: true
+- assertVisible: "Selamat Datang"
+- tapOn: "Contoh: student1@test.com"
+- inputText: "${EMAIL}"
+- tapOn: "Password"
+- inputText: "${PASSWORD}"
+- hideKeyboard
+- tapOn: "Masuk"
+- extendedWaitUntil:
+    visible: "Dashboard"
+    timeout: 15000
+- assertVisible: "Chat"
+- assertVisible: "Lari"
+- tapOn:
+    text: "Info & Logout"
+    optional: true
+- assertVisible: "Logout"
+- tapOn: "Logout"
+- extendedWaitUntil:
+    visible: "Selamat Datang"
+    timeout: 10000
