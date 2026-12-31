@@ -67,6 +67,15 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
   - Penandaan status dibaca otomatis (`PATCH /api/me/notifications/{id}/read`) ketika halaman Detail Notifikasi dibuka, baik dari klik pop-up push notification maupun dari Kotak Masuk.
 - **Push Notification 3 Kondisi (`NotificationService`):**
   - Mendukung penerimaan notifikasi dan navigasi otomatis ke halaman Detail pada kondisi **Foreground** (`flutter_local_notifications`), **Background** (`onMessageOpenedApp`), maupun **Terminated** (`getInitialMessage`).
+- **Chat (`ChatListScreen`, `ChatRoomScreen`, dan `ContactsScreen`):**
+  - Daftar percakapan, ruang chat, dan daftar kontak untuk memulai chat.
+  - Format waktu dan isi pesan diatur di `lib/utils/chat_format.dart`.
+  - Model percakapan dan pesan ada di `lib/models/chat.dart`.
+- **Pelacak Lari (`RunScreen`, `RunHistoryScreen`, dan `RunDetailScreen`):**
+  - Pencatatan lari dengan lokasi dari `lib/services/location_service.dart`.
+  - Logika pelacakan ada di `lib/services/run_tracker.dart`.
+  - Riwayat dan detail lari memakai model di `lib/models/run.dart`.
+  - Logika lari diuji di `test/run_test.dart`.
 
 ---
 
@@ -75,16 +84,42 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 ```text
 lib/
 ├── api/
-│   ├── api_config.dart                  # Konfigurasi Base URL API & timeout
-│   └── api_service.dart                 # Client HTTP, Bearer token & seluruh endpoint API
+│   ├── api_config.dart                  # Konfigurasi Base URL API dan timeout
+│   └── api_service.dart                 # Client HTTP dan seluruh endpoint API
 ├── models/
-│   ├── user_profile.dart                # Model data profil mahasiswa (fromJson)
-│   └── app_notification.dart            # Model data notifikasi & NotificationPage
+│   ├── activity.dart                    # Model aktivitas
+│   ├── app_notification.dart            # Model notifikasi
+│   ├── chat.dart                        # Model percakapan dan pesan chat
+│   ├── run.dart                         # Model data lari
+│   └── user_profile.dart                # Model profil mahasiswa
+├── pages/
+│   ├── login_page.dart                  # Halaman login
+│   └── splash_screen.dart               # Halaman awal aplikasi
 ├── screens/
-│   ├── dashboard_screen.dart            # Dashboard profil, badge notifikasi & logout
-│   ├── profile_screen.dart              # Form ubah profil & dropdown Program Studi
-│   └── inbox_screen.dart                # Kotak masuk, filter unread & preview gambar
-├── main.dart                            # Entry point, inisialisasi Firebase & AuthWrapper
-├── notification_service.dart            # Konfigurasi FCM (foreground/background/terminated)
-├── notification_detail_screen.dart      # Halaman detail notifikasi & auto mark-as-read
-└── fcm_token_card.dart                  # Kartu informasi & tombol salin FCM Token
+│   ├── chat_list_screen.dart            # Daftar percakapan chat
+│   ├── chat_room_screen.dart            # Ruang chat
+│   ├── contacts_screen.dart             # Daftar kontak chat
+│   ├── dashboard_screen.dart            # Dashboard profil dan logout
+│   ├── inbox_screen.dart                # Kotak masuk notifikasi
+│   ├── profile_screen.dart              # Form ubah profil
+│   ├── run_detail_screen.dart           # Detail satu sesi lari
+│   ├── run_history_screen.dart          # Riwayat sesi lari
+│   └── run_screen.dart                  # Pelacak lari
+├── services/
+│   ├── location_service.dart            # Akses lokasi perangkat
+│   └── run_tracker.dart                 # Logika pelacakan lari
+├── utils/
+│   └── chat_format.dart                 # Format teks dan waktu chat
+├── widgets/
+│   ├── chat_background.dart             # Latar ruang chat
+│   ├── chat_widgets.dart                # Widget chat
+│   ├── dashboard_widgets.dart           # Widget dashboard
+│   └── run_widgets.dart                 # Widget pelacak lari
+├── fcm_token_card.dart                  # Kartu informasi FCM Token
+├── firebase_options.dart                # Konfigurasi Firebase per platform
+├── main.dart                            # Titik masuk aplikasi
+├── notification_detail_screen.dart      # Detail notifikasi
+└── notification_service.dart            # Konfigurasi FCM
+test/
+└── run_test.dart                        # Unit test logika lari
+```
