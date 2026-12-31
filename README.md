@@ -2,9 +2,7 @@
 
 Aplikasi mobile berbasis **Flutter** yang terhubung dengan backend **REST API (`notification_api` — Flask + MySQL)** menggunakan autentikasi **Firebase Authentication (Firebase ID Token / Bearer)** serta dukungan **Push Notification** melalui **Firebase Cloud Messaging (FCM)** dan **Flutter Local Notifications**.
 
----
-
-## 🔐 Akun Uji Coba (Test User)
+## Akun Uji Coba (Test User)
 
 Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 
@@ -13,9 +11,7 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 | **Email** | `rajaiblis@test.com` *(sesuaikan dengan akun tes di Firebase kamu)* |
 | **Password** | `123456` *(sesuaikan dengan password akun tes kamu)* |
 
----
-
-## 📱 Tangkapan Layar (Screenshots)
+## Tangkapan Layar (Screenshots)
 
 ### 1. Autentikasi, Dashboard, Profil & Kotak Masuk
 | Login Aplikasi | Dashboard (Profil Belum Lengkap) | Ubah Profil (`Profil Saya`) | Kotak Masuk |
@@ -51,9 +47,7 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
 - `screenshots/data_users.png` — Halaman *Data User* di Web Admin (`Notifikasi Kampus`) yang menampilkan daftar user mahasiswa yang tersinkronisasi di database.
 - `screenshots/list_devices.png` — Halaman *Device Terdaftar* di Web Admin yang menampilkan daftar 5 perangkat Android dan FCM Token aktif.
 
----
-
-## ✨ Fitur Utama
+## Fitur Utama
 
 - **Autentikasi & REST API (`ApiService`):**
   - Login menggunakan Firebase Authentication dan otomatis menyinkronkan profil user ke database MySQL (`POST /api/me/login`) dengan header `Authorization: Bearer <Firebase_ID_Token>`.
@@ -77,9 +71,7 @@ Gunakan akun berikut untuk login dan melakukan pengujian aplikasi:
   - Riwayat dan detail lari memakai model di `lib/models/run.dart`.
   - Logika lari diuji di `test/run_test.dart`.
 
----
-
-## 📂 Struktur Proyek
+## Struktur Proyek
 
 ```text
 lib/
