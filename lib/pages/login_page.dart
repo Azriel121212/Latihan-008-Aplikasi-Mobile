@@ -10,42 +10,59 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  bool _isRegister = false;
   bool _obscurePassword = true;
   bool _isLoading = false;
   String? _errorMessage;
 
   @override
   void dispose() {
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
-  Future<void> _prosesLogin() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-      });
+  Future<void> _submitAuth() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-      try {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text.trim(),
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text.trim();
+      if (_isRegister) {
+        final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
         );
-      } on FirebaseAuthException catch (e) {
-        setState(() {
-          _errorMessage = e.message ?? 'Email atau password salah.';
-        });
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
+        final name = _nameController.text.trim();
+        if (name.isNotEmpty) {
+          await cred.user?.updateDisplayName(name);
+          await cred.user?.reload();
         }
+      } else {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      setState(() {
+        _errorMessage = e.message ??
+            (_isRegister ? 'Registrasi gagal.' : 'Email atau password salah.');
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
       }
     }
   }
@@ -56,9 +73,9 @@ class _LoginPageState extends State<LoginPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Login Aplikasi',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          _isRegister ? 'Daftar Akun' : 'Login Aplikasi',
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
         backgroundColor: warnaTema.surfaceContainerHighest,
@@ -90,17 +107,19 @@ class _LoginPageState extends State<LoginPage> {
                           child: const Icon(Icons.lock_person, size: 38),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'Selamat Datang',
+                        Text(
+                          _isRegister ? 'Buat Akun Baru' : 'Selamat Datang',
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Silakan masuk menggunakan Email Firebase Anda',
+                          _isRegister
+                              ? 'Daftarkan email baru ke Firebase Auth'
+                              : 'Silakan masuk menggunakan Email Firebase Anda',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -108,6 +127,26 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ),
                         const SizedBox(height: 24),
+                        if (_isRegister) ...[
+                          TextFormField(
+                            controller: _nameController,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Nama Lengkap',
+                              hintText: 'Contoh: Budi Santoso',
+                              prefixIcon: Icon(Icons.person),
+                              border: OutlineInputBorder(),
+                            ),
+                            validator: (value) {
+                              if (_isRegister &&
+                                  (value == null || value.trim().isEmpty)) {
+                                return 'Nama lengkap wajib diisi';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         TextFormField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
@@ -171,7 +210,7 @@ class _LoginPageState extends State<LoginPage> {
                         ],
                         const SizedBox(height: 24),
                         FilledButton(
-                          onPressed: _isLoading ? null : _prosesLogin,
+                          onPressed: _isLoading ? null : _submitAuth,
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
@@ -184,13 +223,29 @@ class _LoginPageState extends State<LoginPage> {
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Text(
-                                  'Masuk',
-                                  style: TextStyle(
+                              : Text(
+                                  _isRegister ? 'Daftar' : 'Masuk',
+                                  style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: _isLoading
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _isRegister = !_isRegister;
+                                    _errorMessage = null;
+                                  });
+                                },
+                          child: Text(
+                            _isRegister
+                                ? 'Sudah punya akun? Masuk'
+                                : 'Belum punya akun? Daftar',
+                          ),
                         ),
                       ],
                     ),
